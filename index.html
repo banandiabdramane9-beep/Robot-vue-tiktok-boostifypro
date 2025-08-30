@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Robot Vues TikTok — Service 39</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; margin: 18px; background:#f6f8fa; color:#222 }
+    .card { background:#fff; padding:18px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.06); margin-bottom:14px }
+    input, button { padding:10px; margin:6px 0; border-radius:6px; border:1px solid #ccc; width:100%; box-sizing:border-box }
+    button { background:#2563eb; color:#fff; font-weight:600; cursor:pointer }
+    button.secondary { background:#10b981 }
+    button.danger { background:#ef4444 }
+    button:disabled { background:#999; cursor:not-allowed }
+    pre { background:#0b1020; color:#a6f3a6; padding:12px; border-radius:8px; overflow:auto; max-height:280px }
+    .muted { color:#6b7280; font-size:0.95rem }
+    .row { display:flex; gap:10px }
+    .col { flex:1 }
+    label { font-weight:600; display:block; margin-top:6px; }
+    .info { font-weight:700; color:#dc2626; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>🤖 Robot Vues TikTok — Service 39</h2>
+    <p class="muted">Entrez le lien et la quantité. Le prix sera calculé automatiquement (+30%).</p>
+
+    <label>Lien vidéo TikTok</label>
+    <input id="link" placeholder="https://www.tiktok.com/@user/video/123456...">
+
+    <label>Quantité (100 - 50 000)</label>
+    <input id="quantity" type="number" placeholder="Ex: 1000">
+
+    <div class="row">
+      <div class="col"><button id="btnCalc" onclick="calculatePrice()">💰 Calculer prix</button></div>
+      <div class="col"><button id="btnSend" class="secondary" onclick="sendViews()">🚀 Envoyer commande</button></div>
+    </div>
+
+    <p class="muted">Prix calculé:</p>
+    <div id="priceDisplay" class="info">—</div>
+    <p class="muted">Etat limite:</p>
+    <div id="limitDisplay">—</div>
+
+    <div style="margin-top:10px;">
+      <label>Mot de passe admin</label>
+      <input id="adminPass" type="password" placeholder="********">
+      <button id="btnReset" class="danger" onclick="resetCounter()">⚠️ Réinitialiser compteur</button>
+      <small class="muted">Seul l’admin peut réinitialiser avec le bon mot de passe.</small>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Debug / Résultats API</h3>
+    <pre id="result">Aucune requête effectuée.</pre>
+  </div>
+
+  <script>
+    const API_URL = "https://smmcost.com/api/v2";
+    const API_KEY = "b97e06b52bab699e23725bb9f3f97718"; // clé API cachée dans JS
+    const SERVICE_ID = 39;
+    const FEE_PERCENT = 30;
+    const MIN_VIEWS = 100;
+    const MAX_VIEWS = 50000;
+    const MAX_TOTAL = 100000;
+    const ADMIN_PASS = "1832008";
+
+    let totalOrdered = parseInt(localStorage.getItem("totalOrdered")) || 0;
+    let cachedRatePer1000 = null;
+    let cachedCurrency = "USD";
+
+    function fmt(n){ return (typeof n === "number" ? n : Number(n)).toLocaleString(); }
+
+    function updateLimitDisplay(){
+      const remaining = Math.max(0, MAX_TOTAL - totalOrdered);
+      const el = document.getElementById("limitDisplay");
+      el.textContent = `Déjà commandé: ${fmt(totalOrdered)} / ${fmt(MAX_TOTAL)} — Disponible: ${fmt(remaining)} vues`;
+      if (totalOrdered >= MAX_TOTAL) {
+        document.getElementById("btnCalc").disabled = true;
+        document.getElementById("btnSend").disabled = true;
+        document.getElementById("priceDisplay").textContent = "🚫 Limite atteinte : le robot est bloqué.";
+      }
+    }
+    updateLimitDisplay();
+
+    async function postData(params) {
+      try {
+        const body = new URLSearchParams(params);
+        const resp = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+        const text = await resp.text();
+        try {
+          const json = JSON.parse(text);
+          return { ok:true, json };
+        } catch {
+          return { ok:false, error:"Réponse non JSON", text };
+        }
+      } catch (err) {
+        return { ok:false, error: err.message };
+      }
+    }
+
+    async function fetchRate(){
+      if (cachedRatePer1000) return cachedRatePer1000;
+      document.getElementById("result").textContent = "Récupération du service...";
+      const r = await postData({ key: API_KEY, action: "services" });
+      if (!r.ok) {
+        document.getElementById("result").textContent = "Erreur : " + (r.error || r.text);
+        return null;
+      }
+      const arr = Array.isArray(r.json) ? r.json : r.json.services || r.json.data;
+      const svc = arr.find(s => Number(s.service) === SERVICE_ID);
+      cachedRatePer1000 = parseFloat((svc.rate || svc.taux || "0").toString().replace(",", "."));
+      cachedCurrency = svc.currency || "USD";
+      document.getElementById("result").textContent = "Service récupéré: " + JSON.stringify(svc, null, 2);
+      return cachedRatePer1000;
+    }
+
+    async function calculatePrice(){
+      const q = parseInt(document.getElementById("quantity").value);
+      if (!q || q < MIN_VIEWS || q > MAX_VIEWS) {
+        document.getElementById("priceDisplay").textContent = `⚠️ Quantité invalide (100 à 50 000).`;
+        return;
+      }
+      if (totalOrdered + q > MAX_TOTAL) {
+        document.getElementById("priceDisplay").textContent = `❌ Dépassement : max ${MAX_TOTAL} vues.`;
+        return;
+      }
+      const rate = await fetchRate();
+      if (!rate) {
+        document.getElementById("priceDisplay").textContent = "⚠️ Impossible de récupérer le tarif.";
+        return;
+      }
+      const base = (rate * q) / 1000;
+      const final = base * (1 + FEE_PERCENT/100);
+      document.getElementById("priceDisplay").textContent = `Prix: ${final.toFixed(4)} ${cachedCurrency} (incl. +${FEE_PERCENT}%)`;
+    }
+
+    async function sendViews(){
+      const link = document.getElementById("link").value.trim();
+      const q = parseInt(document.getElementById("quantity").value);
+      if (!link || !q) { alert("Remplis le lien et la quantité."); return; }
+      if (q < MIN_VIEWS || q > MAX_VIEWS) { alert("Quantité invalide."); return; }
+      if (totalOrdered + q > MAX_TOTAL) { alert("Limite atteinte."); return; }
+      await fetchRate();
+      const params = { key: API_KEY, action: "add", service: SERVICE_ID, link, quantity: q };
+      document.getElementById("result").textContent = "Commande en cours...";
+      const r = await postData(params);
+      if (!r.ok) {
+        document.getElementById("result").textContent = "Erreur : " + r.error;
+        return;
+      }
+      document.getElementById("result").textContent = "Réponse API:\n" + JSON.stringify(r.json, null, 2);
+      if (r.json.order) {
+        totalOrdered += q;
+        localStorage.setItem("totalOrdered", totalOrdered);
+        updateLimitDisplay();
+        alert(`Commande créée (ID: ${r.json.order}).`);
+      }
+    }
+
+    function resetCounter(){
+      const pass = document.getElementById("adminPass").value;
+      if (pass !== ADMIN_PASS) {
+        alert("⛔ Mot de passe admin incorrect.");
+        return;
+      }
+      totalOrdered = 0;
+      localStorage.setItem("totalOrdered", totalOrdered);
+      updateLimitDisplay();
+      document.getElementById("result").textContent = "Compteur réinitialisé par l’admin.";
+    }
+  </script>
+</body>
+</html>
